@@ -18,3 +18,5 @@ database_id = "cd55f841-53e2-4e2b-bafe-bffbe4179e44"
 
 # REQUIRED SECRET (set in Cloudflare Worker secrets; NEVER commit to Git):
 #   CREDENTIALS_ENCRYPTION_KEY
+
+# Cloudflare Workers Builds connected: deploy from GitHub main.
