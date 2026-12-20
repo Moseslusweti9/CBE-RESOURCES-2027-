@@ -1,0 +1,458 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Default-Deny Catch-All
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Hardened Global Helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isStrongToken(id) {
+      return isValidId(id) && id.size() >= 16;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Server-side administrator check backed by verified Firebase Auth token.
+    // Cannot be bypassed or forged by client code or public visitors.
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'moseslusweti9@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidGrade(grade) {
+      return grade is string &&
+        grade.size() >= 6 &&
+        grade.size() <= 20 &&
+        grade.matches('^Grade (1[0-2]|[1-9])$');
+    }
+
+    // 3. Entity Validation Blueprints
+    function isValidPlatformSettings(data) {
+      return data.keys().hasAll([
+          'mpesaType', 'phoneNumber', 'paybillAccount', 'payeeName',
+          'instructions', 'aiAccessPrice', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'mpesaType', 'phoneNumber', 'paybillAccount', 'payeeName',
+          'instructions', 'aiAccessPrice', 'updatedAt'
+        ]) &&
+        data.mpesaType in ['Send Money', 'Buy Goods (Till)', 'Paybill'] &&
+        data.phoneNumber is string && data.phoneNumber.size() <= 40 &&
+        data.paybillAccount is string && data.paybillAccount.size() <= 60 &&
+        data.payeeName is string && data.payeeName.size() <= 120 &&
+        data.instructions is string && data.instructions.size() <= 500 &&
+        data.aiAccessPrice is number && data.aiAccessPrice >= 0 && data.aiAccessPrice <= 100000 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSiteContent(data) {
+      return data.keys().hasAll([
+          'utilityLeft', 'utilityRight', 'heroKicker', 'heroSubtitle',
+          'whatsappTitle', 'whatsappBody', 'whatsappDisplay', 'whatsappDigits',
+          'founderName', 'founderRole', 'founderInstitution', 'founderSpecialisation',
+          'founderBio', 'closingSubtitle', 'footerTagline', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'utilityLeft', 'utilityRight', 'heroKicker', 'heroSubtitle',
+          'whatsappTitle', 'whatsappBody', 'whatsappDisplay', 'whatsappDigits',
+          'founderName', 'founderRole', 'founderInstitution', 'founderSpecialisation',
+          'founderBio', 'closingSubtitle', 'footerTagline', 'updatedAt'
+        ]) &&
+        data.utilityLeft is string && data.utilityLeft.size() <= 120 &&
+        data.utilityRight is string && data.utilityRight.size() <= 120 &&
+        data.heroKicker is string && data.heroKicker.size() <= 120 &&
+        data.heroSubtitle is string && data.heroSubtitle.size() <= 500 &&
+        data.whatsappTitle is string && data.whatsappTitle.size() <= 140 &&
+        data.whatsappBody is string && data.whatsappBody.size() <= 400 &&
+        data.whatsappDisplay is string && data.whatsappDisplay.size() <= 30 &&
+        data.whatsappDigits is string && data.whatsappDigits.size() <= 20 &&
+        (data.whatsappDigits == '' || data.whatsappDigits.matches('^[0-9]+$')) &&
+        data.founderName is string && data.founderName.size() <= 120 &&
+        data.founderRole is string && data.founderRole.size() <= 200 &&
+        data.founderInstitution is string && data.founderInstitution.size() <= 200 &&
+        data.founderSpecialisation is string && data.founderSpecialisation.size() <= 200 &&
+        data.founderBio is string && data.founderBio.size() <= 1000 &&
+        data.closingSubtitle is string && data.closingSubtitle.size() <= 300 &&
+        data.footerTagline is string && data.footerTagline.size() <= 300 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCurriculumResource(data) {
+      return data.keys().hasAll([
+          'title', 'description', 'grade', 'learningArea', 'category',
+          'price', 'fileName', 'hasFile', 'status', 'authorId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'title', 'description', 'grade', 'learningArea', 'category',
+          'price', 'fileName', 'hasFile', 'status', 'authorId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 160 &&
+        data.description is string && data.description.size() <= 1000 &&
+        isValidGrade(data.grade) &&
+        data.learningArea is string && data.learningArea.size() >= 2 && data.learningArea.size() <= 100 &&
+        data.category is string && data.category.size() >= 2 && data.category.size() <= 80 &&
+        data.price is number && data.price >= 1 && data.price <= 100000 &&
+        data.fileName is string && data.fileName.size() <= 200 &&
+        data.hasFile is bool &&
+        data.status in ['published', 'archived'] &&
+        isValidId(data.authorId) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidResourceFile(data) {
+      return data.keys().hasAll([
+          'resourceId', 'fileName', 'contentType', 'dataBase64',
+          'externalUrl', 'authorId', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'resourceId', 'fileName', 'contentType', 'dataBase64',
+          'externalUrl', 'authorId', 'createdAt'
+        ]) &&
+        isValidId(data.resourceId) &&
+        data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 200 &&
+        data.contentType is string && data.contentType.size() >= 1 && data.contentType.size() <= 120 &&
+        data.dataBase64 is string && data.dataBase64.size() <= 700000 &&
+        data.externalUrl is string && data.externalUrl.size() <= 500 &&
+        (data.externalUrl == '' || data.externalUrl.matches('^https://.+')) &&
+        (data.dataBase64.size() > 0 || data.externalUrl.size() > 0) &&
+        isValidId(data.authorId) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPaymentRecord(data) {
+      return data.keys().hasAll([
+          'statusToken', 'customerName', 'phone', 'reference', 'kind',
+          'resourceId', 'resourceTitle', 'amount', 'status', 'grantId',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'statusToken', 'customerName', 'phone', 'reference', 'kind',
+          'resourceId', 'resourceTitle', 'amount', 'status', 'grantId',
+          'approvedAt', 'expiresAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isStrongToken(data.statusToken) &&
+        data.customerName is string && data.customerName.size() <= 120 &&
+        data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 25 &&
+        data.reference is string && data.reference.size() >= 6 && data.reference.size() <= 40 &&
+        data.reference.matches('^[A-Z0-9]+$') &&
+        data.kind in ['ai_access', 'resource'] &&
+        data.resourceId is string && data.resourceId.size() <= 128 &&
+        data.resourceTitle is string && data.resourceTitle.size() >= 1 && data.resourceTitle.size() <= 160 &&
+        data.amount is number && data.amount >= 1 && data.amount <= 100000 &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        data.grantId is string && data.grantId.size() <= 128 &&
+        (!('approvedAt' in data) || data.approvedAt == null || data.approvedAt is timestamp) &&
+        (!('expiresAt' in data) || data.expiresAt == null || data.expiresAt is timestamp) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPaymentStatus(data) {
+      return data.keys().hasAll([
+          'paymentId', 'kind', 'resourceId', 'resourceTitle', 'amount',
+          'status', 'grantId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'paymentId', 'kind', 'resourceId', 'resourceTitle', 'amount',
+          'status', 'grantId', 'expiresAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isStrongToken(data.paymentId) &&
+        data.kind in ['ai_access', 'resource'] &&
+        data.resourceId is string && data.resourceId.size() <= 128 &&
+        data.resourceTitle is string && data.resourceTitle.size() >= 1 && data.resourceTitle.size() <= 160 &&
+        data.amount is number && data.amount >= 1 && data.amount <= 100000 &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        data.grantId is string && data.grantId.size() <= 128 &&
+        (!('expiresAt' in data) || data.expiresAt == null || data.expiresAt is timestamp) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUnlockedAccess(data) {
+      return data.keys().hasAll([
+          'paymentId', 'kind', 'resourceId', 'resourceTitle', 'customerLabel',
+          'reference', 'fileName', 'contentType', 'dataBase64', 'externalUrl',
+          'active', 'grantedBy', 'expiresAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'paymentId', 'kind', 'resourceId', 'resourceTitle', 'customerLabel',
+          'reference', 'fileName', 'contentType', 'dataBase64', 'externalUrl',
+          'active', 'grantedBy', 'expiresAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.paymentId) &&
+        data.kind in ['ai_access', 'resource'] &&
+        data.resourceId is string && data.resourceId.size() <= 128 &&
+        data.resourceTitle is string && data.resourceTitle.size() >= 1 && data.resourceTitle.size() <= 160 &&
+        data.customerLabel is string && data.customerLabel.size() <= 120 &&
+        data.reference is string && data.reference.size() <= 40 &&
+        data.fileName is string && data.fileName.size() <= 200 &&
+        data.contentType is string && data.contentType.size() <= 120 &&
+        data.dataBase64 is string && data.dataBase64.size() <= 700000 &&
+        data.externalUrl is string && data.externalUrl.size() <= 500 &&
+        (data.externalUrl == '' || data.externalUrl.matches('^https://.+')) &&
+        data.active is bool &&
+        isValidId(data.grantedBy) &&
+        data.expiresAt is timestamp &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function matchesCataloguePrice(data) {
+      return (
+        data.kind == 'resource' &&
+        isValidId(data.resourceId) &&
+        exists(/databases/$(database)/documents/resources/$(data.resourceId)) &&
+        get(/databases/$(database)/documents/resources/$(data.resourceId)).data.status == 'published' &&
+        data.amount >= get(/databases/$(database)/documents/resources/$(data.resourceId)).data.price
+      ) || (
+        data.kind == 'ai_access' &&
+        data.resourceId == '' &&
+        exists(/databases/$(database)/documents/settings/platform) &&
+        get(/databases/$(database)/documents/settings/platform).data.aiAccessPrice >= 1 &&
+        data.amount >= get(/databases/$(database)/documents/settings/platform).data.aiAccessPrice
+      );
+    }
+
+    function matchesAtomicPayment(statusToken, data) {
+      return existsAfter(/databases/$(database)/documents/payments/$(data.paymentId)) &&
+        getAfter(/databases/$(database)/documents/payments/$(data.paymentId)).data.statusToken == statusToken &&
+        getAfter(/databases/$(database)/documents/payments/$(data.paymentId)).data.kind == data.kind &&
+        getAfter(/databases/$(database)/documents/payments/$(data.paymentId)).data.resourceId == data.resourceId &&
+        getAfter(/databases/$(database)/documents/payments/$(data.paymentId)).data.amount == data.amount &&
+        getAfter(/databases/$(database)/documents/payments/$(data.paymentId)).data.status == 'pending';
+    }
+
+    // 4. Collection Rules
+
+    // Completely locked against client-side admin registration or modification.
+    // Additional admins can only be added manually in the Firebase Console.
+    match /admins/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && isOwner(userId);
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId) && settingId == 'platform';
+      allow list: if false;
+      allow create, update: if isVerifiedUser() &&
+        isValidId(settingId) &&
+        settingId == 'platform' &&
+        isValidPlatformSettings(incoming()) &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow delete: if false;
+    }
+
+    // Public website copy managed exclusively by the verified System Owner.
+    match /siteContent/{docId} {
+      allow get: if isValidId(docId) && docId == 'public';
+      allow list: if false;
+      allow create, update: if isVerifiedUser() &&
+        isValidId(docId) &&
+        docId == 'public' &&
+        isValidSiteContent(incoming()) &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow delete: if false;
+    }
+
+    // Public metadata catalogue (zero downloadable URLs stored here)
+    match /resources/{resourceId} {
+      allow get: if isValidId(resourceId) && (existing().status == 'published' || isAdmin());
+      allow list: if resource.data.status == 'published' || isAdmin();
+      allow create: if isVerifiedUser() &&
+        isValidId(resourceId) &&
+        isValidCurriculumResource(incoming()) &&
+        incoming().authorId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow update: if isVerifiedUser() &&
+        isValidId(resourceId) &&
+        isValidCurriculumResource(incoming()) &&
+        incoming().authorId == existing().authorId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'description', 'grade', 'learningArea', 'category',
+          'price', 'fileName', 'hasFile', 'status', 'updatedAt'
+        ]) &&
+        isAdmin();
+      allow delete: if isValidId(resourceId) && isAdmin();
+    }
+
+    // Protected vault: ONLY verified System Owner can read/write directly.
+    match /resourceFiles/{resourceId} {
+      allow get: if isValidId(resourceId) && isAdmin();
+      allow list: if false;
+      allow create: if isVerifiedUser() &&
+        isValidId(resourceId) &&
+        isValidResourceFile(incoming()) &&
+        incoming().resourceId == resourceId &&
+        incoming().authorId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        isAdmin();
+      allow update: if isVerifiedUser() &&
+        isValidId(resourceId) &&
+        isValidResourceFile(incoming()) &&
+        incoming().resourceId == existing().resourceId &&
+        incoming().authorId == existing().authorId &&
+        incoming().createdAt == existing().createdAt &&
+        isAdmin();
+      allow delete: if isValidId(resourceId) && isAdmin();
+    }
+
+    // Guest M-Pesa payment submissions (PII protected: zero public reads or listing)
+    match /payments/{paymentId} {
+      allow get: if isValidId(paymentId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isStrongToken(paymentId) &&
+        isValidPaymentRecord(incoming()) &&
+        incoming().status == 'pending' &&
+        incoming().grantId == '' &&
+        !('approvedAt' in incoming()) &&
+        !('expiresAt' in incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        matchesCataloguePrice(incoming());
+      allow update: if isVerifiedUser() &&
+        isValidId(paymentId) &&
+        isValidPaymentRecord(incoming()) &&
+        existing().status == 'pending' &&
+        incoming().status in ['approved', 'rejected'] &&
+        (
+          (
+            incoming().status == 'approved' &&
+            isStrongToken(incoming().grantId) &&
+            incoming().approvedAt == request.time &&
+            incoming().expiresAt is timestamp &&
+            incoming().expiresAt > request.time &&
+            incoming().expiresAt <= request.time + duration.value(25, 'h')
+          ) ||
+          (
+            incoming().status == 'rejected' &&
+            incoming().grantId == ''
+          )
+        ) &&
+        incoming().statusToken == existing().statusToken &&
+        incoming().customerName == existing().customerName &&
+        incoming().phone == existing().phone &&
+        incoming().reference == existing().reference &&
+        incoming().kind == existing().kind &&
+        incoming().resourceId == existing().resourceId &&
+        incoming().resourceTitle == existing().resourceTitle &&
+        incoming().amount == existing().amount &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'grantId', 'approvedAt', 'expiresAt', 'updatedAt'
+        ]) &&
+        isAdmin();
+      allow delete: if isValidId(paymentId) && isAdmin();
+    }
+
+    // PII-free status mirror: readable ONLY by knowing the 128-bit statusToken (no listing)
+    match /paymentStatuses/{statusToken} {
+      allow get: if isStrongToken(statusToken) || isAdmin();
+      allow list: if false;
+      allow create: if isStrongToken(statusToken) &&
+        isValidPaymentStatus(incoming()) &&
+        incoming().status == 'pending' &&
+        incoming().grantId == '' &&
+        !('expiresAt' in incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        matchesAtomicPayment(statusToken, incoming());
+      allow update: if isVerifiedUser() &&
+        isValidId(statusToken) &&
+        isValidPaymentStatus(incoming()) &&
+        existing().status == 'pending' &&
+        incoming().status in ['approved', 'rejected'] &&
+        incoming().paymentId == existing().paymentId &&
+        incoming().kind == existing().kind &&
+        incoming().resourceId == existing().resourceId &&
+        incoming().resourceTitle == existing().resourceTitle &&
+        incoming().amount == existing().amount &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'grantId', 'expiresAt', 'updatedAt'
+        ]) &&
+        isAdmin();
+      allow delete: if isValidId(statusToken) && isAdmin();
+    }
+
+    // Time-limited 24-hour unlock vault: server strictly blocks reads once expiresAt <= request.time
+    match /unlockedAccess/{grantId} {
+      allow get: if isValidId(grantId) && (
+        isAdmin() ||
+        (
+          grantId.size() >= 16 &&
+          existing().active == true &&
+          existing().expiresAt is timestamp &&
+          existing().expiresAt > request.time
+        )
+      );
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser() &&
+        isStrongToken(grantId) &&
+        isValidUnlockedAccess(incoming()) &&
+        incoming().grantedBy == request.auth.uid &&
+        incoming().active == true &&
+        incoming().expiresAt > request.time &&
+        incoming().expiresAt <= request.time + duration.value(25, 'h') &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow update: if isVerifiedUser() &&
+        isStrongToken(grantId) &&
+        isValidUnlockedAccess(incoming()) &&
+        incoming().paymentId == existing().paymentId &&
+        incoming().kind == existing().kind &&
+        incoming().resourceId == existing().resourceId &&
+        incoming().resourceTitle == existing().resourceTitle &&
+        incoming().customerLabel == existing().customerLabel &&
+        incoming().reference == existing().reference &&
+        incoming().fileName == existing().fileName &&
+        incoming().contentType == existing().contentType &&
+        incoming().dataBase64 == existing().dataBase64 &&
+        incoming().externalUrl == existing().externalUrl &&
+        incoming().grantedBy == existing().grantedBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().expiresAt is timestamp &&
+        incoming().expiresAt <= request.time + duration.value(25, 'h') &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['active', 'expiresAt', 'updatedAt']) &&
+        isAdmin();
+      allow delete: if isValidId(grantId) && isAdmin();
+    }
+  }
+}

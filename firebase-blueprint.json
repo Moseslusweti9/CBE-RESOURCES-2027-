@@ -1,0 +1,526 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Authorized System Owner record stored in Firestore.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "PlatformSettings": {
+      "title": "PlatformSettings",
+      "description": "Public M-Pesa payment instructions and AI Studio 24-hour pass pricing.",
+      "type": "object",
+      "properties": {
+        "mpesaType": {
+          "type": "string",
+          "enum": ["Send Money", "Buy Goods (Till)", "Paybill"],
+          "maxLength": 30
+        },
+        "phoneNumber": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "paybillAccount": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 60
+        },
+        "payeeName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "instructions": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "aiAccessPrice": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "mpesaType",
+        "phoneNumber",
+        "paybillAccount",
+        "payeeName",
+        "instructions",
+        "aiAccessPrice",
+        "updatedAt"
+      ]
+    },
+    "CurriculumResource": {
+      "title": "CurriculumResource",
+      "description": "Public metadata-only catalogue record for a paid learning resource (no downloadable URL exposed).",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "description": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1000
+        },
+        "grade": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 20,
+          "pattern": "^Grade (1[0-2]|[1-9])$"
+        },
+        "learningArea": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "category": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "price": {
+          "type": "number"
+        },
+        "fileName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200
+        },
+        "hasFile": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["published", "archived"],
+          "maxLength": 20
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "title",
+        "description",
+        "grade",
+        "learningArea",
+        "category",
+        "price",
+        "fileName",
+        "hasFile",
+        "status",
+        "authorId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ResourceFile": {
+      "title": "ResourceFile",
+      "description": "Protected admin-only vault containing actual downloadable file data or private HTTPS link.",
+      "type": "object",
+      "properties": {
+        "resourceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fileName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "contentType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "dataBase64": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 700000
+        },
+        "externalUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "resourceId",
+        "fileName",
+        "contentType",
+        "dataBase64",
+        "externalUrl",
+        "authorId",
+        "createdAt"
+      ]
+    },
+    "PaymentRecord": {
+      "title": "PaymentRecord",
+      "description": "Admin-only record of guest M-Pesa payment submissions, transaction codes, and approval history.",
+      "type": "object",
+      "properties": {
+        "statusToken": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "customerName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 25
+        },
+        "reference": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 40
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["ai_access", "resource"],
+          "maxLength": 20
+        },
+        "resourceId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "resourceTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "amount": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"],
+          "maxLength": 20
+        },
+        "grantId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "approvedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "statusToken",
+        "customerName",
+        "phone",
+        "reference",
+        "kind",
+        "resourceId",
+        "resourceTitle",
+        "amount",
+        "status",
+        "grantId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PaymentStatus": {
+      "title": "PaymentStatus",
+      "description": "PII-free payment status mirror readable only via unguessable statusToken (no phone, name, or M-Pesa code).",
+      "type": "object",
+      "properties": {
+        "paymentId": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["ai_access", "resource"],
+          "maxLength": 20
+        },
+        "resourceId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "resourceTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "amount": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"],
+          "maxLength": 20
+        },
+        "grantId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "paymentId",
+        "kind",
+        "resourceId",
+        "resourceTitle",
+        "amount",
+        "status",
+        "grantId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UnlockedAccess": {
+      "title": "UnlockedAccess",
+      "description": "Time-limited 24-hour unlock token created on System Owner payment approval. Server-enforced expiry prevents direct URL bypass.",
+      "type": "object",
+      "properties": {
+        "paymentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["ai_access", "resource"],
+          "maxLength": 20
+        },
+        "resourceId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "resourceTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "customerLabel": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "reference": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "fileName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200
+        },
+        "contentType": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "dataBase64": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 700000
+        },
+        "externalUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "grantedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "paymentId",
+        "kind",
+        "resourceId",
+        "resourceTitle",
+        "customerLabel",
+        "reference",
+        "fileName",
+        "contentType",
+        "dataBase64",
+        "externalUrl",
+        "active",
+        "grantedBy",
+        "expiresAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SiteContent": {
+      "title": "SiteContent",
+      "description": "Public website copy managed exclusively by the System Owner.",
+      "type": "object",
+      "properties": {
+        "utilityLeft": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "utilityRight": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "heroKicker": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "heroSubtitle": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "whatsappTitle": { "type": "string", "minLength": 0, "maxLength": 140 },
+        "whatsappBody": { "type": "string", "minLength": 0, "maxLength": 400 },
+        "whatsappDisplay": { "type": "string", "minLength": 0, "maxLength": 30 },
+        "whatsappDigits": { "type": "string", "minLength": 0, "maxLength": 20 },
+        "founderName": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "founderRole": { "type": "string", "minLength": 0, "maxLength": 200 },
+        "founderInstitution": { "type": "string", "minLength": 0, "maxLength": 200 },
+        "founderSpecialisation": { "type": "string", "minLength": 0, "maxLength": 200 },
+        "founderBio": { "type": "string", "minLength": 0, "maxLength": 1000 },
+        "closingSubtitle": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "footerTagline": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "utilityLeft",
+        "utilityRight",
+        "heroKicker",
+        "heroSubtitle",
+        "whatsappTitle",
+        "whatsappBody",
+        "whatsappDisplay",
+        "whatsappDigits",
+        "founderName",
+        "founderRole",
+        "founderInstitution",
+        "founderSpecialisation",
+        "founderBio",
+        "closingSubtitle",
+        "footerTagline",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Authorized System Owner accounts."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/PlatformSettings" },
+      "description": "Public M-Pesa instructions and AI Studio pass pricing (`platform` document)."
+    },
+    "/siteContent/{docId}": {
+      "schema": { "$ref": "#/entities/SiteContent" },
+      "description": "Public website copy edited exclusively by the System Owner (`public` document)."
+    },
+    "/resources/{resourceId}": {
+      "schema": { "$ref": "#/entities/CurriculumResource" },
+      "description": "Public metadata-only catalogue of paid learning materials."
+    },
+    "/resourceFiles/{resourceId}": {
+      "schema": { "$ref": "#/entities/ResourceFile" },
+      "description": "Protected admin-only vault holding actual resource files and links."
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/PaymentRecord" },
+      "description": "Admin-only ledger of guest M-Pesa payment requests and transactions."
+    },
+    "/paymentStatuses/{statusToken}": {
+      "schema": { "$ref": "#/entities/PaymentStatus" },
+      "description": "PII-free payment status lookup keyed by unguessable customer token."
+    },
+    "/unlockedAccess/{grantId}": {
+      "schema": { "$ref": "#/entities/UnlockedAccess" },
+      "description": "Server-enforced 24-hour expiring unlock payload granted upon owner verification."
+    }
+  }
+}
