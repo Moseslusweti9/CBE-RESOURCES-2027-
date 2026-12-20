@@ -7,7 +7,7 @@ FIREBASE_PROJECT_ID = "hypnagogic-atom-34cnq"
 FIREBASE_DATABASE_ID = "ai-studio-cberesource2-678c3c1f-4eba-4346-85e9-2540fae0ccda"
 AUTHORIZED_OWNER_EMAIL = "moseslusweti9@gmail.com"
 # Comma-separated exact allowed browser origins (no trailing slashes, no wildcards)
-ALLOWED_ORIGINS = "https://ais-dev-o4j3wggqrfnqr3oa577kkw-67136586418.europe-west2.run.app,https://ais-pre-o4j3wggqrfnqr3oa577kkw-67136586418.europe-west2.run.app"
+ALLOWED_ORIGINS = "https://cbe-resource.pages.dev,https://ais-dev-o4j3wggqrfnqr3oa577kkw-67136586418.europe-west2.run.app,https://ais-pre-o4j3wggqrfnqr3oa577kkw-67136586418.europe-west2.run.app"
 # Public base URL of this deployed Worker (used to build Safaricom CallBackURL)
 WORKER_PUBLIC_URL = ""
 
@@ -16,5 +16,5 @@ binding = "DB"
 database_name = "cbe-resource-mpesa-db"
 database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
 
-# REQUIRED SECRETS (set via `wrangler secret put`, NEVER commit to Git):
-#   wrangler secret put CREDENTIALS_ENCRYPTION_KEY   # 32-byte base64 key: openssl rand -base64 32
+# REQUIRED SECRETS (set via Cloudflare Worker secrets, NEVER commit to Git):
+#   CREDENTIALS_ENCRYPTION_KEY   # 32-byte base64 key generated securely
