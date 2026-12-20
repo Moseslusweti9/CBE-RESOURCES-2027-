@@ -2701,3 +2701,222 @@ footer > p {
   border: 1px solid #e4b6b1;
   color: #8c2a22;
 }
+
+.doc-viewer-modal {
+  width: min(100%, 620px);
+  max-height: 92vh;
+  display: flex;
+  flex-direction: column;
+  padding: 24px 22px 22px;
+}
+
+.doc-viewer-header {
+  padding-right: 28px;
+}
+
+.doc-viewer-header h2 {
+  font: normal 24px/1.25 var(--serif);
+  margin: 8px 0 4px;
+}
+
+.doc-viewer-meta {
+  display: block;
+  text-align: left !important;
+  color: #7d8a8c;
+  font-size: 11px !important;
+  margin-top: 0 !important;
+}
+
+.doc-viewer-body {
+  overflow-y: auto;
+  margin: 16px 0;
+  flex: 1;
+}
+
+.doc-viewer-sheet {
+  border: 1px solid #e6dfd0;
+  background: #fbf9f4;
+  border-radius: 8px;
+  padding: 18px;
+}
+
+.doc-viewer-sheet-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: var(--ink);
+  padding-bottom: 12px;
+  border-bottom: 1px solid #ece6d9;
+}
+
+.doc-viewer-description {
+  color: #46585e;
+  font-size: 13px;
+  line-height: 1.75;
+  margin: 14px 0 18px;
+  white-space: pre-wrap;
+}
+
+.doc-viewer-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid #ece6d9;
+}
+
+.doc-viewer-facts small {
+  display: block;
+  text-align: left !important;
+  color: #7e8b8d;
+  font-size: 9px !important;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin: 0 0 3px !important;
+}
+
+.doc-viewer-facts b {
+  font-size: 12px;
+  color: var(--ink);
+}
+
+.doc-viewer-payment-footer {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  background: #fffefa;
+}
+
+.doc-unlock-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.doc-unlock-heading b {
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.doc-unlock-amount {
+  font-family: var(--serif);
+  font-size: 20px;
+  color: #967137;
+  font-weight: 600;
+}
+
+.viewer-pay-btn {
+  min-height: 48px;
+  font-size: 13px !important;
+  letter-spacing: 0.7px;
+  margin-top: 10px;
+  justify-content: center;
+}
+
+.viewer-phone-label {
+  margin: 10px 0 6px !important;
+  font-size: 11px !important;
+  color: var(--ink) !important;
+}
+
+.viewer-phone-label input {
+  min-height: 48px;
+  font-size: 16px !important;
+  padding: 12px 14px !important;
+}
+
+.viewer-phone-normalized {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 5px;
+  text-align: left !important;
+  color: #215e38 !important;
+  font-size: 11px !important;
+  margin-top: 4px !important;
+}
+
+.viewer-inline-error {
+  color: #942e27;
+  font-size: 12px;
+  font-weight: 700;
+  margin: 6px 0 0;
+  line-height: 1.5;
+}
+
+.viewer-secondary-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+
+.viewer-secondary-actions .text-link {
+  font-size: 11px;
+}
+
+.doc-unlock-active {
+  display: grid;
+  gap: 10px;
+}
+
+.doc-unlock-status-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 6px;
+  background: #e9f4ec;
+  border: 1px solid #b9d9c2;
+  color: #1f5a35;
+}
+
+.doc-unlock-status-line strong {
+  display: block;
+  font-size: 13px;
+}
+
+.doc-unlock-status-line small {
+  display: block;
+  text-align: left !important;
+  margin: 2px 0 0 !important;
+  color: #2f6b47 !important;
+  font-size: 11px !important;
+}
+
+.doc-verified-stk-note p {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: #46585e;
+}
+
+.doc-viewer-note {
+  display: block;
+  text-align: left !important;
+  color: #7d8a8c !important;
+  font-size: 11px !important;
+  margin-top: 6px !important;
+}
+
+@media (max-width: 600px) {
+  .doc-viewer-modal {
+    padding: 18px 16px;
+    max-height: 94vh;
+  }
+  .doc-viewer-facts {
+    grid-template-columns: 1fr;
+  }
+  .doc-unlock-heading {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+}
+

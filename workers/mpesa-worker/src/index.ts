@@ -596,7 +596,7 @@ async function handlePublicStkPush(request: Request, env: Env): Promise<Response
         resourceTitle: item.title,
         status: 'pending',
         customerMessage:
-          darajaRes.CustomerMessage || 'Check your phone and enter your M-Pesa PIN to complete payment.',
+          'Check your phone and enter your M-Pesa PIN to complete payment.',
       },
       200,
       request,
@@ -689,6 +689,15 @@ async function handleSafaricomCallback(
 
   const meta = parseCallbackMetadata(stk.CallbackMetadata?.Item);
 
+  let normalizedCallbackPhone = '';
+  if (meta.phone) {
+    try {
+      normalizedCallbackPhone = normalizeKenyanPhone(meta.phone);
+    } catch {
+      normalizedCallbackPhone = '';
+    }
+  }
+
   let verificationStatus = 'unknown_order';
   if (!order) {
     verificationStatus = 'unknown_order';
@@ -720,6 +729,16 @@ async function handleSafaricomCallback(
       `UPDATE stk_orders
        SET status = 'amount_mismatch', paid_amount = ?, mpesa_receipt = ?, result_code = 0,
            result_desc = 'Amount or receipt verification failed', updated_at = ?
+       WHERE id = ? AND status IN ('initiated', 'pending')`
+    )
+      .bind(meta.amount, meta.receipt, nowIso, order.id)
+      .run();
+  } else if (!normalizedCallbackPhone || normalizedCallbackPhone !== order.phone) {
+    verificationStatus = 'phone_mismatch';
+    await env.DB.prepare(
+      `UPDATE stk_orders
+       SET status = 'amount_mismatch', paid_amount = ?, mpesa_receipt = ?, result_code = 0,
+           result_desc = 'Phone number verification failed', updated_at = ?
        WHERE id = ? AND status IN ('initiated', 'pending')`
     )
       .bind(meta.amount, meta.receipt, nowIso, order.id)

@@ -318,3 +318,16 @@ export function isValidHttpsUrl(url: string): boolean {
   if (!url.trim()) return true;
   return /^https:\/\/.+/.test(url.trim()) && url.trim().length <= LIMITS.fileExternalUrlMax;
 }
+
+export function normalizeKenyanPhone(input: string): string | null {
+  const digits = input.replace(/[^0-9]/g, '');
+  let normalized = '';
+  if (digits.startsWith('254') && digits.length === 12) {
+    normalized = digits;
+  } else if ((digits.startsWith('07') || digits.startsWith('01')) && digits.length === 10) {
+    normalized = `254${digits.slice(1)}`;
+  } else if ((digits.startsWith('7') || digits.startsWith('1')) && digits.length === 9) {
+    normalized = `254${digits}`;
+  }
+  return /^254[17]\d{8}$/.test(normalized) ? normalized : null;
+}

@@ -70,11 +70,13 @@ import {
   LEARNING_AREAS,
   STUDIO_TABS,
   TERMS,
+  normalizeKenyanPhone,
   normalizeMpesaCode,
 } from './lib/validation';
 
 type Page = 'home' | 'resources' | 'career' | 'studio' | 'purchases';
 type CheckoutMode = 'stk' | 'manual';
+type ViewerPaymentStep = 'idle' | 'phone' | 'awaiting' | 'verified' | 'error';
 
 interface CheckoutModalState {
   kind: PaymentKind;
@@ -143,8 +145,6 @@ function getStkDerivedState(
     if (order.grant && order.grant.active && order.grant.expiresAtMs > nowMs) {
       return 'active';
     }
-    const expMs = order.statusView?.expiresAt ? Date.parse(order.statusView.expiresAt) : 0;
-    if (expMs > nowMs) return 'active';
     return 'expired';
   }
   return 'pending';
@@ -207,11 +207,16 @@ export default function App() {
     tillNumber: '',
   });
 
-  // Material details / locked preview modal
+  // Document viewer & inline PAY NOW -> SEND STK PUSH state
   const [previewResource, setPreviewResource] = useState<CurriculumResource | null>(null);
   const [pendingDeepLinkResourceId, setPendingDeepLinkResourceId] = useState('');
+  const [viewerStep, setViewerStep] = useState<ViewerPaymentStep>('idle');
+  const [viewerPhone, setViewerPhone] = useState('');
+  const [viewerPhoneError, setViewerPhoneError] = useState('');
+  const [viewerStkError, setViewerStkError] = useState('');
+  const [viewerStkSession, setViewerStkSession] = useState<ActiveStkSession | null>(null);
 
-  // M-Pesa checkout modal
+  // M-Pesa checkout modal (AI Studio pass & manual M-Pesa fallback)
   const [checkoutModal, setCheckoutModal] = useState<CheckoutModalState | null>(null);
   const [checkoutMode, setCheckoutMode] = useState<CheckoutMode>('manual');
   const [checkoutForm, setCheckoutForm] = useState({
@@ -238,7 +243,7 @@ export default function App() {
   const [generatedText, setGeneratedText] = useState('');
 
   useEffect(() => {
-    const timer = window.setInterval(() => setNowMs(Date.now()), 60000);
+    const timer = window.setInterval(() => setNowMs(Date.now()), 30000);
     return () => window.clearInterval(timer);
   }, []);
 
@@ -378,6 +383,91 @@ export default function App() {
     };
   }, [checkoutModal, stkSession?.statusToken, stkSession?.status, refreshTrackedOrders]);
 
+  // Bounded polling for active STK Push prompts inside the Document Viewer
+  useEffect(() => {
+    if (
+      !previewResource ||
+      !viewerStkSession ||
+      (viewerStkSession.status !== 'pending' && viewerStkSession.status !== 'initiated')
+    ) {
+      return;
+    }
+    let cancelled = false;
+    let attempts = 0;
+    const maxAttempts = 30;
+    const token = viewerStkSession.statusToken;
+    const timer = window.setInterval(() => {
+      if (cancelled) return;
+      attempts += 1;
+      if (attempts > maxAttempts) {
+        window.clearInterval(timer);
+        return;
+      }
+      void fetchStkOrderStatus(token).then(async (next) => {
+        if (cancelled || !next) return;
+        if (next.status === 'paid' && next.grantId) {
+          const verified = await verifyStkGrant(next.grantId);
+          if (cancelled) return;
+          window.clearInterval(timer);
+          if (verified && verified.active && verified.expiresAtMs > Date.now()) {
+            setViewerStkSession((prev) =>
+              prev && prev.statusToken === token
+                ? {
+                    ...prev,
+                    status: 'paid',
+                    mpesaReceipt: next.mpesaReceipt || prev.mpesaReceipt,
+                    grantId: verified.id,
+                    expiresAt: verified.expiresAt,
+                    message: 'Payment verified. This document is unlocked for 24 hours.',
+                  }
+                : prev
+            );
+            setViewerStep('verified');
+            await refreshTrackedOrders();
+          } else {
+            setViewerStkSession((prev) =>
+              prev && prev.statusToken === token
+                ? {
+                    ...prev,
+                    status: 'failed',
+                    message: 'Access pass could not be verified or has expired.',
+                  }
+                : prev
+            );
+            setViewerStep('error');
+          }
+          return;
+        }
+        if (next.status !== 'pending' && next.status !== 'initiated') {
+          window.clearInterval(timer);
+          setViewerStkSession((prev) =>
+            prev && prev.statusToken === token
+              ? {
+                  ...prev,
+                  status: next.status,
+                  mpesaReceipt: next.mpesaReceipt || prev.mpesaReceipt,
+                  message:
+                    next.status === 'cancelled'
+                      ? 'Payment prompt was cancelled on your phone. This document remains locked.'
+                      : next.status === 'amount_mismatch'
+                        ? next.resultDesc ||
+                          'Payment verification failed (amount or phone mismatch). This document remains locked.'
+                        : next.resultDesc ||
+                          'M-Pesa payment was not completed. This document remains locked.',
+                }
+              : prev
+          );
+          setViewerStep('error');
+          await refreshTrackedOrders();
+        }
+      });
+    }, 4000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [previewResource, viewerStkSession?.statusToken, viewerStkSession?.status, refreshTrackedOrders]);
+
   // Handle public URL parameters only (?page=resources|studio|purchases|career, ?resource=<id>, ?grant=<id>)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -478,7 +568,15 @@ export default function App() {
   const resourceOrderMap = useMemo(() => {
     const map = new Map<
       string,
-      { state: MaterialAccessState; grant: UnlockedAccessRecord | null; order: TrackedOrder | null; stkReceipt?: string }
+      {
+        state: MaterialAccessState;
+        grant: UnlockedAccessRecord | null;
+        order: TrackedOrder | null;
+        expiresAtMs?: number;
+        stkReceipt?: string;
+        stkStatusToken?: string;
+        stkOrderRef?: string;
+      }
     >();
     const priority: Record<MaterialAccessState, number> = {
       unlocked: 4,
@@ -497,7 +595,12 @@ export default function App() {
       else if (derived === 'expired') state = 'expired';
       const existing = map.get(resourceId);
       if (!existing || priority[state] > priority[existing.state]) {
-        map.set(resourceId, { state, grant: order.grant, order });
+        map.set(resourceId, {
+          state,
+          grant: order.grant,
+          order,
+          expiresAtMs: order.grant?.expiresAt.toMillis(),
+        });
       }
     }
     for (const stk of trackedStkOrders) {
@@ -515,7 +618,10 @@ export default function App() {
           state,
           grant: null,
           order: null,
+          expiresAtMs: stk.grant?.expiresAtMs,
           stkReceipt: stk.statusView?.mpesaReceipt || '',
+          stkStatusToken: stk.token.statusToken,
+          stkOrderRef: stk.token.orderRef,
         });
       }
     }
@@ -578,16 +684,144 @@ export default function App() {
     navigate('resources');
   };
 
+  const openDocumentViewer = (item: CurriculumResource) => {
+    setViewerStep('idle');
+    setViewerPhone('');
+    setViewerPhoneError('');
+    setViewerStkError('');
+    setViewerStkSession(null);
+    setPreviewResource(item);
+  };
+
+  const closeDocumentViewer = () => {
+    setPreviewResource(null);
+    setViewerStep('idle');
+    setViewerPhone('');
+    setViewerPhoneError('');
+    setViewerStkError('');
+    setViewerStkSession(null);
+  };
+
+  const handleViewerSendStkPush = async (item: CurriculumResource) => {
+    setViewerPhoneError('');
+    setViewerStkError('');
+    const normalized = normalizeKenyanPhone(viewerPhone);
+    if (!normalized) {
+      setViewerPhoneError(
+        'Enter a valid Kenyan M-Pesa number (07XXXXXXXX, 01XXXXXXXX, or 2547XXXXXXXX).'
+      );
+      return;
+    }
+    if (!stkStatus.enabled) {
+      setViewerStkError(
+        'Direct M-Pesa STK Push is currently unavailable. Please try again shortly or use manual payment below.'
+      );
+      return;
+    }
+    setBusy(true);
+    try {
+      const result = await initiatePublicStkPush({
+        kind: 'resource',
+        resourceId: item.id,
+        phone: normalized,
+      });
+      setLocalStkTokens(loadLocalStkOrderTokens());
+      setViewerStkSession({
+        orderRef: result.orderRef,
+        statusToken: result.statusToken,
+        title: result.resourceTitle,
+        amount: result.amount,
+        phone: normalized,
+        status: 'pending',
+        message: 'Check your phone and enter your M-Pesa PIN to complete payment.',
+        mpesaReceipt: '',
+        grantId: '',
+        expiresAt: null,
+      });
+      setViewerStep('awaiting');
+    } catch (err) {
+      setViewerStkError(
+        err instanceof Error ? err.message : 'Could not send M-Pesa prompt. Please try again.'
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleViewerCheckStatus = async (statusToken: string) => {
+    setStkChecking(true);
+    try {
+      const updated = await reconcileStkOrder(statusToken);
+      if (!updated) {
+        setViewerStkError('Unable to check payment status right now. Please try again.');
+        return;
+      }
+      if (updated.status === 'paid' && updated.grantId) {
+        const verified = await verifyStkGrant(updated.grantId);
+        if (verified && verified.active && verified.expiresAtMs > Date.now()) {
+          setViewerStkSession((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  status: 'paid',
+                  mpesaReceipt: updated.mpesaReceipt || prev.mpesaReceipt,
+                  grantId: verified.id,
+                  expiresAt: verified.expiresAt,
+                  message: 'Payment verified. This document is unlocked for 24 hours.',
+                }
+              : prev
+          );
+          setViewerStep('verified');
+          await refreshTrackedOrders();
+          return;
+        }
+        setViewerStep('error');
+        setViewerStkError('Payment grant could not be verified or has expired.');
+        await refreshTrackedOrders();
+        return;
+      }
+      if (updated.status === 'pending' || updated.status === 'initiated') {
+        setViewerStkError('');
+        setViewerStkSession((prev) =>
+          prev
+            ? {
+                ...prev,
+                message: 'Check your phone and enter your M-Pesa PIN to complete payment.',
+              }
+            : prev
+        );
+      } else {
+        setViewerStkSession((prev) =>
+          prev
+            ? {
+                ...prev,
+                status: updated.status,
+                mpesaReceipt: updated.mpesaReceipt || prev.mpesaReceipt,
+                message:
+                  updated.status === 'cancelled'
+                    ? 'Payment prompt was cancelled on your phone. This document remains locked.'
+                    : updated.status === 'amount_mismatch'
+                      ? updated.resultDesc ||
+                        'Payment verification failed. This document remains locked.'
+                      : updated.resultDesc ||
+                        'Payment did not complete. This document remains locked.',
+              }
+            : prev
+        );
+        setViewerStep('error');
+      }
+      await refreshTrackedOrders();
+    } finally {
+      setStkChecking(false);
+    }
+  };
+
   const openCheckout = (
     kind: PaymentKind,
     amount: number,
     resource: CurriculumResource | null
   ) => {
-    if (resource?.id.startsWith('sample-')) {
-      setNotice('This is a catalogue preview. Payment opens once this material is published.');
-      return;
-    }
-    setPreviewResource(null);
+    closeDocumentViewer();
     setCheckoutReceipt(null);
     setStkSession(null);
     setStkPhone('');
@@ -598,8 +832,9 @@ export default function App() {
 
   const handleInitiateStkPush = async () => {
     if (!checkoutModal) return;
-    if (!stkPhone.trim()) {
-      setNotice('Enter your M-Pesa phone number (e.g. 0712 345 678).');
+    const normalized = normalizeKenyanPhone(stkPhone);
+    if (!normalized) {
+      setNotice('Enter a valid Kenyan M-Pesa number (07XXXXXXXX, 01XXXXXXXX, or 2547XXXXXXXX).');
       return;
     }
     setBusy(true);
@@ -607,7 +842,7 @@ export default function App() {
       const result = await initiatePublicStkPush({
         kind: checkoutModal.kind,
         resourceId: checkoutModal.resource?.id || '',
-        phone: stkPhone.trim(),
+        phone: normalized,
       });
       setLocalStkTokens(loadLocalStkOrderTokens());
       setStkSession({
@@ -615,14 +850,14 @@ export default function App() {
         statusToken: result.statusToken,
         title: result.resourceTitle,
         amount: result.amount,
-        phone: stkPhone.trim(),
+        phone: normalized,
         status: 'pending',
-        message: result.customerMessage,
+        message: 'Check your phone and enter your M-Pesa PIN to complete payment.',
         mpesaReceipt: '',
         grantId: '',
         expiresAt: null,
       });
-      setNotice('M-Pesa prompt sent to your phone. Enter your M-Pesa PIN to confirm.');
+      setNotice('Check your phone and enter your M-Pesa PIN to complete payment.');
     } catch (err) {
       setNotice(err instanceof Error ? err.message : 'Unable to send M-Pesa prompt.');
     } finally {
@@ -744,26 +979,12 @@ export default function App() {
   };
 
   const handleResourcePrimaryAction = async (item: CurriculumResource) => {
-    if (item.id.startsWith('sample-')) {
-      setPreviewResource(item);
-      return;
-    }
     const access = resourceOrderMap.get(item.id);
     if (access?.state === 'unlocked' && access.grant) {
       await handleOpenUnlockedGrant(access.grant, item.title);
       return;
     }
-    if (access?.state === 'unlocked' && access.stkReceipt) {
-      navigate('purchases');
-      setNotice(`Payment confirmed (${access.stkReceipt}). Open My Purchases for access details.`);
-      return;
-    }
-    if (access?.state === 'pending') {
-      navigate('purchases');
-      setNotice(`Payment for "${item.title}" is awaiting verification.`);
-      return;
-    }
-    openCheckout('resource', Math.max(1, Number(item.price || 20)), item);
+    openDocumentViewer(item);
   };
 
   const handleRestoreReceipt = async () => {
@@ -1923,85 +2144,261 @@ export default function App() {
       </footer>
 
       {previewResource && (
-        <div className="modal-shade" onClick={() => setPreviewResource(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-shade" onClick={closeDocumentViewer}>
+          <div className="modal doc-viewer-modal" onClick={(e) => e.stopPropagation()}>
             <button
               className="close"
-              onClick={() => setPreviewResource(null)}
-              aria-label="Close material details"
+              onClick={closeDocumentViewer}
+              aria-label="Close document viewer"
             >
               <X />
             </button>
             {(() => {
               const access = resourceOrderMap.get(previewResource.id);
               const state = access?.state ?? 'locked';
+              const isSample = previewResource.id.startsWith('sample-');
+              const remainingLabel =
+                state === 'unlocked' && access?.expiresAtMs
+                  ? formatRemainingTime(access.expiresAtMs, nowMs)
+                  : '';
+              const normalizedPreview = viewerPhone.trim()
+                ? normalizeKenyanPhone(viewerPhone)
+                : null;
+              const actualPrice = Math.max(1, Number(previewResource.price || 20));
+              const activePendingToken =
+                viewerStkSession?.statusToken || access?.stkStatusToken || '';
+
               return (
                 <>
-                  <span
-                    className={`status-badge status-${state === 'unlocked' ? 'active' : state}`}
-                  >
-                    {state === 'unlocked'
-                      ? `Unlocked · ${
-                          access?.grant
-                            ? formatRemainingTime(access.grant.expiresAt.toMillis(), nowMs)
-                            : '24h'
-                        }`
-                      : state === 'pending'
-                        ? 'Payment awaiting verification'
-                        : state === 'expired'
-                          ? '24-hour access expired'
-                          : 'Locked · Payment required'}
-                  </span>
-                  <h2>{previewResource.title}</h2>
-                  <p className="muted">
-                    {previewResource.grade} · {previewResource.learningArea} ·{' '}
-                    {previewResource.category}
-                  </p>
-                  <p className="preview-description">{previewResource.description}</p>
-                  <div className="preview-price-box">
-                    <span>Price for 24-hour access</span>
-                    <strong className="amount">KSh {previewResource.price}</strong>
+                  <div className="doc-viewer-header">
+                    <span className="eyebrow">
+                      {previewResource.grade} · {previewResource.learningArea}
+                    </span>
+                    <h2>{previewResource.title}</h2>
+                    <small className="doc-viewer-meta">{previewResource.category}</small>
                   </div>
-                  {state === 'locked' && (
-                    <div className="locked-explanation">
-                      <Lock size={15} />
-                      <span>
-                        This learning material is protected. Direct links cannot bypass payment. Pay
-                        via M-Pesa and submit your transaction code to unlock it for 24 hours once
-                        verified.
-                      </span>
+
+                  <div className="doc-viewer-body">
+                    <div className="doc-viewer-sheet">
+                      <div className="doc-viewer-sheet-head">
+                        <FileText size={16} />
+                        <span>Document Details</span>
+                      </div>
+                      <p className="doc-viewer-description">
+                        {previewResource.description ||
+                          'Curriculum-aligned learning material prepared for CBE RESOURCE.'}
+                      </p>
+                      <div className="doc-viewer-facts">
+                        <div>
+                          <small>Grade</small>
+                          <b>{previewResource.grade}</b>
+                        </div>
+                        <div>
+                          <small>Learning Area</small>
+                          <b>{previewResource.learningArea}</b>
+                        </div>
+                        <div>
+                          <small>Category</small>
+                          <b>{previewResource.category}</b>
+                        </div>
+                      </div>
                     </div>
-                  )}
-                  <button
-                    className="gold-button full"
-                    disabled={busy}
-                    onClick={() => void handleResourcePrimaryAction(previewResource)}
-                  >
-                    {previewResource.id.startsWith('sample-') ? (
-                      'Catalogue preview only'
-                    ) : state === 'unlocked' ? (
-                      <>
-                        <Download size={15} /> Open / Download Material
-                      </>
-                    ) : state === 'pending' ? (
-                      'Check Verification Status'
-                    ) : state === 'expired' ? (
-                      `Renew 24h Access · KSh ${previewResource.price}`
+                  </div>
+
+                  <div className="doc-viewer-payment-footer">
+                    {state === 'unlocked' ? (
+                      <div className="doc-unlock-active">
+                        <div className="doc-unlock-status-line">
+                          <CheckCircle2 size={18} />
+                          <div>
+                            <strong>Unlocked for 24 hours</strong>
+                            {remainingLabel && <small>{remainingLabel} remaining</small>}
+                          </div>
+                        </div>
+                        {access?.grant ? (
+                          <button
+                            className="gold-button full icon-btn"
+                            disabled={busy}
+                            onClick={() =>
+                              void handleOpenUnlockedGrant(access.grant, previewResource.title)
+                            }
+                          >
+                            {access.grant.externalUrl && !access.grant.dataBase64 ? (
+                              <>
+                                <ExternalLink size={15} /> Open Document
+                              </>
+                            ) : (
+                              <>
+                                <Download size={15} /> Download Document
+                              </>
+                            )}
+                          </button>
+                        ) : (
+                          <div className="doc-verified-stk-note">
+                            <p>
+                              Payment confirmed
+                              {access?.stkReceipt ? ` (Receipt: ${access.stkReceipt})` : ''}.
+                            </p>
+                            <button
+                              className="gold-button full icon-btn"
+                              onClick={() => {
+                                closeDocumentViewer();
+                                navigate('purchases');
+                              }}
+                            >
+                              View Receipt &amp; Access
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ) : isSample ? (
+                      <div className="doc-unlock-prompt">
+                        <div className="doc-unlock-heading">
+                          <b>Unlock this learning material</b>
+                          <span className="doc-unlock-amount">Amount: KSh {actualPrice}</span>
+                        </div>
+                        <small className="doc-viewer-note">
+                          This item is not yet open for payment.
+                        </small>
+                      </div>
+                    ) : viewerStep === 'awaiting' || (state === 'pending' && viewerStep === 'idle') ? (
+                      <div className="doc-stk-awaiting">
+                        <div className="stk-status-panel status-pending">
+                          <Loader2 size={22} className="spin" />
+                          <div>
+                            <strong>
+                              Check your phone and enter your M-Pesa PIN to complete payment.
+                            </strong>
+                            <p>
+                              Amount: KSh {actualPrice}
+                              {viewerStkSession?.phone ? ` · ${viewerStkSession.phone}` : ''}
+                            </p>
+                            {(viewerStkSession?.orderRef || access?.stkOrderRef) && (
+                              <small>
+                                Ref: {viewerStkSession?.orderRef || access?.stkOrderRef}
+                              </small>
+                            )}
+                          </div>
+                        </div>
+                        {viewerStkError && (
+                          <p className="viewer-inline-error">{viewerStkError}</p>
+                        )}
+                        {activePendingToken && (
+                          <button
+                            className="outline-button full icon-btn"
+                            disabled={stkChecking}
+                            onClick={() => void handleViewerCheckStatus(activePendingToken)}
+                          >
+                            <RefreshCw size={14} className={stkChecking ? 'spin' : ''} /> Check
+                            Payment Status
+                          </button>
+                        )}
+                      </div>
+                    ) : viewerStep === 'phone' ? (
+                      <div className="doc-stk-form">
+                        <div className="doc-unlock-heading">
+                          <b>Enter your M-Pesa phone number</b>
+                          <span className="doc-unlock-amount">
+                            Amount to charge: KSh {actualPrice}
+                          </span>
+                        </div>
+
+                        <label className="viewer-phone-label">
+                          M-Pesa phone number
+                          <input
+                            type="tel"
+                            inputMode="numeric"
+                            autoComplete="tel"
+                            value={viewerPhone}
+                            onChange={(e) => {
+                              setViewerPhone(e.target.value);
+                              if (viewerPhoneError) setViewerPhoneError('');
+                              if (viewerStkError) setViewerStkError('');
+                            }}
+                            placeholder="07XXXXXXXX, 01XXXXXXXX, or 2547XXXXXXXX"
+                          />
+                        </label>
+
+                        {normalizedPreview && !viewerPhoneError && (
+                          <small className="viewer-phone-normalized">
+                            <Check size={12} /> Normalized number: <b>{normalizedPreview}</b>
+                          </small>
+                        )}
+
+                        {viewerPhoneError && (
+                          <p className="viewer-inline-error">{viewerPhoneError}</p>
+                        )}
+                        {viewerStkError && (
+                          <p className="viewer-inline-error">{viewerStkError}</p>
+                        )}
+
+                        <button
+                          className="gold-button full viewer-pay-btn icon-btn"
+                          disabled={busy}
+                          onClick={() => void handleViewerSendStkPush(previewResource)}
+                        >
+                          {busy ? (
+                            <Loader2 size={15} className="spin" />
+                          ) : (
+                            <Smartphone size={15} />
+                          )}{' '}
+                          SEND STK PUSH
+                        </button>
+
+                        <div className="viewer-secondary-actions">
+                          <button
+                            type="button"
+                            className="text-link"
+                            onClick={() => {
+                              setViewerStep('idle');
+                              setViewerPhoneError('');
+                              setViewerStkError('');
+                            }}
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            className="text-link"
+                            onClick={() => openCheckout('resource', actualPrice, previewResource)}
+                          >
+                            Use manual M-Pesa code
+                          </button>
+                        </div>
+                      </div>
                     ) : (
-                      `Pay via M-Pesa to Unlock · KSh ${previewResource.price}`
+                      <div className="doc-unlock-prompt">
+                        {viewerStep === 'error' && viewerStkSession?.message && (
+                          <div className="stk-status-panel status-failed">
+                            <AlertTriangle size={18} />
+                            <div>
+                              <strong>Payment not completed</strong>
+                              <p>{viewerStkSession.message}</p>
+                            </div>
+                          </div>
+                        )}
+                        <div className="doc-unlock-heading">
+                          <b>
+                            {state === 'expired'
+                              ? 'Access expired — renew for 24 hours'
+                              : 'Unlock this learning material'}
+                          </b>
+                          <span className="doc-unlock-amount">Amount: KSh {actualPrice}</span>
+                        </div>
+                        <button
+                          className="gold-button full viewer-pay-btn"
+                          disabled={busy}
+                          onClick={() => {
+                            setViewerPhoneError('');
+                            setViewerStkError('');
+                            setViewerStep('phone');
+                          }}
+                        >
+                          PAY NOW
+                        </button>
+                      </div>
                     )}
-                  </button>
-                  {!previewResource.id.startsWith('sample-') && (
-                    <button
-                      className="outline-button full modal-secondary-btn"
-                      onClick={() => {
-                        setPreviewResource(null);
-                        navigate('purchases');
-                      }}
-                    >
-                      Already paid? Check Unlock Code
-                    </button>
-                  )}
+                  </div>
                 </>
               );
             })()}
@@ -2316,7 +2713,6 @@ function ResourceCard({
   onPreview: () => void;
   onAction: () => void;
 }) {
-  const isSample = item.id.startsWith('sample-');
   const unlocked = accessState === 'unlocked';
 
   return (
@@ -2334,25 +2730,21 @@ function ResourceCard({
           <FileText size={16} />
           <span>{item.grade}</span>
         </span>
-        <span className="resource-lock-tag">
-          {unlocked ? (
-            <>
-              <Unlock size={13} /> {remainingLabel || 'Unlocked'}
-            </>
-          ) : accessState === 'pending' ? (
-            <>
-              <Clock size={13} /> Pending
-            </>
-          ) : accessState === 'expired' ? (
-            <>
-              <Lock size={13} /> Expired
-            </>
-          ) : (
-            <>
-              <Lock size={13} /> {isSample ? 'Preview' : 'Locked · 24h'}
-            </>
-          )}
-        </span>
+        {unlocked && (
+          <span className="resource-lock-tag">
+            <Unlock size={13} /> {remainingLabel || 'Unlocked'}
+          </span>
+        )}
+        {accessState === 'pending' && (
+          <span className="resource-lock-tag">
+            <Clock size={13} /> Pending
+          </span>
+        )}
+        {accessState === 'expired' && (
+          <span className="resource-lock-tag">
+            <Lock size={13} /> Expired
+          </span>
+        )}
       </div>
 
       <div className="resource-body">
@@ -2366,25 +2758,13 @@ function ResourceCard({
         <div className="resource-bottom">
           <b>KSh {item.price}</b>
           <button onClick={onAction}>
-            {isSample ? (
-              <>
-                Details <ArrowRight size={13} />
-              </>
-            ) : unlocked ? (
+            {unlocked ? (
               <>
                 <Download size={13} /> Open
               </>
-            ) : accessState === 'pending' ? (
-              <>
-                Status <ArrowRight size={13} />
-              </>
-            ) : accessState === 'expired' ? (
-              <>
-                Renew <ArrowRight size={13} />
-              </>
             ) : (
               <>
-                Pay &amp; Unlock <ArrowRight size={13} />
+                Open Document <ArrowRight size={13} />
               </>
             )}
           </button>
